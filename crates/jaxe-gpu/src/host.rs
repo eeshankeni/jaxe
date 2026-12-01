@@ -5945,7 +5945,13 @@ impl Host {
             fail(format_args!("no list, fence or event to fetch what shaders wrote to the card's memory (JAXE_RELAY=1)"));
         };
         if f.buffer.as_ref().is_none_or(|b| b.2 < total) {
-            let size = total.next_multiple_of(16 << 20);
+            // Grow geometrically, not in 16 MiB steps: a committed buffer is
+            // zeroed on creation, and every re-make of this one as the world
+            // streamed in was a `d3d[alloc]` stall of tens of ms in the hitch
+            // line. At least twice the old size: few re-makes over a session.
+            let size = total
+                .next_multiple_of(16 << 20)
+                .max(f.buffer.as_ref().map_or(0, |b| b.2.saturating_mul(2)));
             f.buffer = self.shared_buffer(size).map(|(buffer, data)| (buffer, data as usize, size));
         }
         let Some((buffer, data, _)) = f.buffer.clone() else {
@@ -6294,7 +6300,11 @@ impl Host {
         let mut written = vec![0usize; plan.ranges.len()];
         if !pieces.is_empty() {
             if work.fetched.as_ref().is_none_or(|f| f.2 < total) {
-                let size = total.next_multiple_of(16 << 20);
+                // Geometric growth as above: re-making this buffer in 16 MiB
+                // steps stalled the frame for as long as zeroing it took.
+                let size = total
+                    .next_multiple_of(16 << 20)
+                    .max(work.fetched.as_ref().map_or(0, |f| f.2.saturating_mul(2)));
                 work.fetched = self.shared_buffer(size).map(|(buffer, data)| (buffer, data as usize, size));
             }
             let Some((fetched, data, _)) = &work.fetched else {
