@@ -100,6 +100,14 @@ $Base = [ordered]@{
     JAXE_CLOSED_PLAN = 1; JAXE_PORT_JOURNAL = 1; JAXE_PORT_GUARD = 1; JAXE_PORT_DESCRIPTORS = 1
     JAXE_SWEEP_ASYNC = 1; JAXE_LIBRARY = 1; JAXE_LIBRARY_STORE_LATER = 1; JAXE_LIBRARY_SAVE_S = 60; JAXE_PIPELINE_BOOK = 1
     JAXE_PIPELINE_WORKERS = 4; JAXE_RESIDENCY = 1; JAXE_SEGMENT_TIGHT = 92; JAXE_STAGING_IDLE_MS = 1500
+    # Measured 2026-12-02 (RX 6700 XT, 12 GB, 24 threads): no waiting on pipelines
+    # (drop the draw instead: a 500 ms wait budget stalled frames), no heap recheck
+    # walk, lane core on, and the texture queue keeps a due index instead of
+    # walking every slot per draw (upstream PR 107). EARLY_ALL prepares every
+    # known pipeline at creation: the mid-drive 'compiling shaders' stalls are
+    # what it removes; with a full warm they are cache loads, not compiles.
+    JAXE_PIPELINE_WAIT_MS = 16; JAXE_HEAP_RECHECK = 0; JAXE_LANE_CORE = 1
+    JAXE_TEXTURE_DUE_CURSOR = 1; JAXE_EARLY_ALL = 1
     JAXE_WINDOW_IDLE_MS = 2500; JAXE_SCRATCH_SPARE_MB = 128; JAXE_READ_KEEP_MB = 16; JAXE_WAIT_RESIDENT = 'textures'
     JAXE_KEEP_FREED = 0; JAXE_LIST_IDLE_MOST = 1024; JAXE_LIST_IDLE_TRIM_S = 60; JAXE_LATE_WAIT_LISTS = 160
     JAXE_BURY_LAG = 4; JAXE_SNAPSHOT_POOL = 32; JAXE_MEMORY_MAP = 0; JAXE_FILE_PHYSICAL = 'auto'
@@ -155,7 +163,7 @@ function Get-Tier($hw, $s, [bool]$NoMod = $false) {
     $e.JAXE_READ_KEEP_MB = 8
     # Upload spares stay 128 MB: at 8/24 MB every frame made its upload memory anew (~330 buffers a
     # second, GBs zeroed), which cost p10 fps and slow frames and raised peak RAM, not lowered it.
-    $e.JAXE_SEND_SPARE_MB = 128; $e.JAXE_SCRATCH_SPARE_MB = 128
+    $e.JAXE_SEND_SPARE_MB = 512; $e.JAXE_SCRATCH_SPARE_MB = 1024
     # CPU: worker threads by core count (6-core parts keep 2 pipeline workers, the game needs the rest).
     $t = $hw.Threads
     $e.JAXE_PIPELINE_WORKERS = [math]::Max(2, [math]::Min(6, [int]($t / 4)))
