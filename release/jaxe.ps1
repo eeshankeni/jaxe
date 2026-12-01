@@ -370,7 +370,12 @@ function Start-Game($s, $hw) {
 # Run from $Root; the game folder comes from JAXE_GAME_DIR (set by Set-GameEnv) and is expanded inside
 # quotes, so spaces, &, ^ and % in folder names are safe. Deletes itself when done.
 function New-PrepCmd($hw, $pause) {
-    $jobs = [math]::Max(2, [int]($hw.Threads * 2 / 3))
+    # How many warm worker processes at once. AMD's driver keeps the compiled pipelines
+    # of only the first 10 processes of one executable at a time: what an 11th process
+    # compiles goes into a cache of its own that no run ever reads, yet warm marks it
+    # done, so the game compiles those again at their first draw forever. At most 8:
+    # one part of the cache stays free for a run started meanwhile, one is the warm's own.
+    $jobs = 8
     $cmd = Join-Path $env:TEMP "jaxe-prep-$(Get-Random).cmd"
     $end = if ($pause) { @('echo.', 'echo Done. You can close this window.', 'pause') } else { @() }
     @('@echo off', 'title Preparing shaders (first time after an update: several minutes)',

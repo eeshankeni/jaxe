@@ -80,6 +80,29 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
     let all = select_pipelines(&keys, &done, &bad, &early, again, used, limit);
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let jobs = jobs.unwrap_or(cores * 2 / 3).max(1);
+    // Keep the workers within the parts of AMD's on-disk shader cache: what a
+    // process past the tenth compiles is kept where no run reads it (see
+    // `known::DRIVER_CACHE_PARTS`), while this warm counts it as made. One
+    // part is left for the warm's own process, one for a run started meanwhile.
+    let others = known::others_of_this_executable();
+    let left = known::DRIVER_CACHE_PARTS.saturating_sub(1 + others);
+    let jobs = if left == 0 {
+        anyhow::bail!(
+            "{others} other processes of this executable run: they hold all {} parts of AMD's driver cache, and what this \
+             warm made would not be kept where the runs read it. Close them, or wait for them to end.",
+            known::DRIVER_CACHE_PARTS
+        );
+    } else {
+        let most = left.min(8);
+        if jobs > most {
+            println!(
+                "warning: {jobs} worker processes asked for; {most} at most keep what they compile where the runs read it \
+                 ({} parts of AMD's driver cache, {others} other processes of this executable hold some)",
+                known::DRIVER_CACHE_PARTS
+            );
+        }
+        jobs.min(most)
+    };
     println!(
         "{} pipelines known, {} made before ({fingerprint}), {} bad; {} to make, {jobs} processes",
         keys.len(),

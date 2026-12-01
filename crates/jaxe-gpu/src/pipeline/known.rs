@@ -250,6 +250,55 @@ pub fn keys(dir: &Path) -> Vec<String> {
     all
 }
 
+/// A process takes the first part of AMD's on-disk shader cache that no other
+/// process holds and keeps it while it lives; it reads all ten. The eleventh
+/// process of one executable at a time gets a cache of other names which no
+/// process holding the ten reads, and it does not read the ten: everything it
+/// compiles is compiled again by the runs at their first draw. Measured
+/// upstream (2026-11-27): a warm of 21 processes left 4.5 GB in such a cache
+/// beside the 9.6 GB of the ten parts, and 20 of 117 pipelines the runs had
+/// found slow were compiled again, against 2 of 297 at random. `warm` keeps
+/// its workers within the parts so what they compile is kept where the runs
+/// read it.
+pub const DRIVER_CACHE_PARTS: usize = 10;
+
+/// How many other processes of this executable (by file name) run now:
+/// each holds one of the driver's cache parts ([`DRIVER_CACHE_PARTS`]).
+pub fn others_of_this_executable() -> usize {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    let Some(name) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()))
+    else {
+        return 0;
+    };
+    let me = std::process::id();
+    let mut count = 0;
+    // SAFETY: a snapshot we close; entries of the size the calls ask for.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return 0;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+            let exe = String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase();
+            if exe == name && entry.th32ProcessID != me {
+                count += 1;
+            }
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    count
+}
+
 /// What a driver's cached pipelines depend on besides the title's: the
 /// translator with its settings, and the driver.
 pub fn fingerprint() -> String {
