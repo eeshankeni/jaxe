@@ -129,9 +129,13 @@ function Get-Tier($hw, $s, [bool]$NoMod = $false) {
         # does not fit spills into system RAM, where the GPU reads it slowly over PCIe (textures load
         # late or stay black). Texture room/keep and window caps below the base's policy corrupted textures.
         'High'   { $e.JAXE_TEXTURE_MAX = 1024; $e.JAXE_CARD_BUFFERS_MB = 512 }
-        'Medium' { $e.JAXE_TEXTURE_MAX = 1024; $e.JAXE_TEXTURE_ROOM_PERCENT = 75; $e.JAXE_TEXTURE_KEEP_PERCENT = 60
-                   $e.JAXE_CARD_BUFFERS_MB = 1024; $e.JAXE_CARD_WINDOWS_MB = 768; $e.JAXE_CARD_WINDOWS_PERCENT = 70
-                   $e.JAXE_CARD_ROOM_FOR_TARGETS_MB = 2560 }
+        # Medium: 12 GB cards. The VRAM split is not set here any more:
+        # `residency.rs` carries the proven policy per card size (Gb12:
+        # keep 84 %, room 91 %), and overriding it below that caused the
+        # black-world failure its comments describe: textures admitted at
+        # 75 % and evicted at 60 % were dropped and made again while
+        # driving, and only caught up standing still.
+        'Medium' { }
         'Low'    { # fits 8 GB cards (RX 7600 / RX 6600)
                    $e.JAXE_TEXTURE_MAX = 512; $e.JAXE_TEXTURE_KEEP_PERCENT = 40; $e.JAXE_TEXTURE_ROOM_PERCENT = 65
                    $e.JAXE_TEXTURE_STAGE_MB = 64; $e.JAXE_CARD_BUFFERS_MIN_KB = 128; $e.JAXE_CARD_BUFFERS_MB = 768
